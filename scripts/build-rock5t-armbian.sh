@@ -16,6 +16,17 @@ if [[ "$BOARD" != "rock-5t" ]]; then
   exit 2
 fi
 
+# -----------------------------------------------------------------
+# 原生 arm64 构建检查：避免在 amd64 主机上误触发 QEMU 路径
+# -----------------------------------------------------------------
+HOST_ARCH="$(uname -m)"
+echo "== Host architecture: ${HOST_ARCH} =="
+if [[ "$HOST_ARCH" != "aarch64" && "$HOST_ARCH" != "arm64" ]]; then
+  echo "ERROR: This script expects a native arm64 host (ubuntu-24.04-arm). Got: ${HOST_ARCH}" >&2
+  echo "Use a native arm64 runner instead of QEMU emulation." >&2
+  exit 3
+fi
+
 if [[ ! -d armbian-build ]]; then
   git clone --depth 1 --branch v26.11.0-trunk.111 \
     https://github.com/armbian/build.git armbian-build
@@ -32,11 +43,11 @@ echo "== Build parameters =="
 printf 'BOARD=%s\nBRANCH=%s\nRELEASE=%s\nBUILD_DESKTOP=%s\nDESKTOP_ENVIRONMENT=%s\nDESKTOP_TIER=%s\nDESKTOP_ENVIRONMENT_CONFIG_NAME=%s\nBUILD_MINIMAL=%s\nKERNEL_CONFIGURE=%s\n' \
   "$BOARD" "$BRANCH" "$RELEASE" "$BUILD_DESKTOP" "$DESKTOP_ENVIRONMENT" "$DESKTOP_TIER" "$DESKTOP_ENVIRONMENT_CONFIG_NAME" "$BUILD_MINIMAL" "$KERNEL_CONFIGURE"
 
-# ---------------------------------------------------------------
-# 修复 1：通过扩展钩子手动安装 Nerd Font（jammy 源中不存在该包）
-# 钩子在 rootfs 软件包安装完成后、服务启用前运行，
-# 可直接操作 ${SDCARD}，无需依赖 apt
-# ---------------------------------------------------------------
+# -----------------------------------------------------------------
+# 修复 1：通过扩展钩子手动安装 Nerd Font
+# jammy 源中不存在 fonts-jetbrains-mono-nerd，该包仅在
+# 较新的 Debian/Ubuntu 版本中构建，需在 rootfs 阶段手动安装
+# -----------------------------------------------------------------
 mkdir -p userpatches/extensions
 cat > userpatches/extensions/install-nerd-font.sh <<'EXTEOF'
 #!/usr/bin/env bash
@@ -64,9 +75,9 @@ if [[ -n "$FONT_REFS" ]]; then
   done
 fi
 
-# ---------------------------------------------------------------
+# -----------------------------------------------------------------
 # 修复 2：按实际路径删除冲突的内核补丁（不硬编码目录）
-# ---------------------------------------------------------------
+# -----------------------------------------------------------------
 echo "== Searching conflict kernel patches =="
 for pattern in \
   "001-hid-sony.patch" \
@@ -79,11 +90,18 @@ for pattern in \
   done
 done
 
-# ---------------------------------------------------------------
-# 执行构建：不再设置 PREFER_DOCKER=no，让 Armbian 使用 Docker
-# SET_OWNER_TO_UID 确保容器内生成的文件归属 runner 用户
-# ---------------------------------------------------------------
-SET_OWNER_TO_UID="$(id -u)" ./compile.sh \
+# -----------------------------------------------------------------
+# 构建前打印磁盘状态（arm64 runner 磁盘约 14GB，需要留足空间）
+# -----------------------------------------------------------------
+echo "== Disk usage before build =="
+df -h
+
+# -----------------------------------------------------------------
+# 原生 arm64 构建
+# 不设置 PREFER_DOCKER=no，让框架自行判断
+# 不设置 SET_OWNER_TO_UID，避免容器场景下的 chown 权限问题
+# -----------------------------------------------------------------
+./compile.sh \
   BOARD="$BOARD" \
   BRANCH="$BRANCH" \
   RELEASE="$RELEASE" \
@@ -95,7 +113,24 @@ SET_OWNER_TO_UID="$(id -u)" ./compile.sh \
   KERNEL_CONFIGURE="$KERNEL_CONFIGURE" \
   COMPRESS_OUTPUTIMAGE=sha,gpg,img,xz
 
+# -----------------------------------------------------------------
+# 清理中间产物，为产物复制和上传释放空间
+# -----------------------------------------------------------------
+echo "== Disk usage after build (before cleanup) =="
+df -h
+
+rm -rf output/cache output/tmp output/debs 2>/dev/null || true
+
+echo "== Disk usage after cleanup =="
+df -h
+
+# -----------------------------------------------------------------
+# 复制最终产物
+# -----------------------------------------------------------------
 mkdir -p ../artifacts
 find output/images -maxdepth 1 -type f \
   \( -name '*.img' -o -name '*.img.xz' -o -name '*.sha' -o -name '*.sha256' -o -name '*.txt' \) \
   -print -exec cp -v {} ../artifacts/ \;
+
+echo "== Artifacts =="
+ls -lh ../artifacts/ 2>/dev/null || true
