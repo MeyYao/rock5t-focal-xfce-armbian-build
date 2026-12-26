@@ -16,9 +16,9 @@ if [[ "$BOARD" != "rock-5t" ]]; then
   exit 2
 fi
 
-if [[ ! -d armbian-build ]]; then
-  git clone --depth 1 https://github.com/armbian/build.git armbian-build
-fi
+rm -rf armbian-build
+git clone --depth 1 --branch v26.11.0-trunk.111 \
+  https://github.com/armbian/build.git armbian-build
 cd armbian-build
 
 echo "== ROCK 5T board config =="
