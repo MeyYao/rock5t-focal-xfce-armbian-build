@@ -16,9 +16,6 @@ if [[ "$BOARD" != "rock-5t" ]]; then
   exit 2
 fi
 
-# -----------------------------------------------------------------
-# 原生 arm64 构建检查：避免在 amd64 主机上误触发 QEMU 路径
-# -----------------------------------------------------------------
 HOST_ARCH="$(uname -m)"
 echo "== Host architecture: ${HOST_ARCH} =="
 if [[ "$HOST_ARCH" != "aarch64" && "$HOST_ARCH" != "arm64" ]]; then
@@ -44,9 +41,23 @@ printf 'BOARD=%s\nBRANCH=%s\nRELEASE=%s\nBUILD_DESKTOP=%s\nDESKTOP_ENVIRONMENT=%
   "$BOARD" "$BRANCH" "$RELEASE" "$BUILD_DESKTOP" "$DESKTOP_ENVIRONMENT" "$DESKTOP_TIER" "$DESKTOP_ENVIRONMENT_CONFIG_NAME" "$BUILD_MINIMAL" "$KERNEL_CONFIGURE"
 
 # -----------------------------------------------------------------
-# 修复 1：通过扩展钩子手动安装 Nerd Font
-# jammy 源中不存在 fonts-jetbrains-mono-nerd，该包仅在
-# 较新的 Debian/Ubuntu 版本中构建，需在 rootfs 阶段手动安装
+# 修复 1：在 armbian-configng 拉取后移除 jammy 中不存在的字体包
+# compile.sh 会在 do_main_configuration 阶段拉取 armbian-configng，
+# 随后在 do_extra_configuration 阶段 source userpatches/lib.config。
+# 因此把删除逻辑放在 lib.config 中，时机正好在根文件系统安装之前。
+# -----------------------------------------------------------------
+mkdir -p userpatches
+cat > userpatches/lib.config <<'CONFIGEOF'
+if [[ -d "${SRC}/armbian-configng" ]]; then
+  grep -rl "fonts-jetbrains-mono-nerd" "${SRC}/armbian-configng" 2>/dev/null | while read -r f; do
+    echo "Removing fonts-jetbrains-mono-nerd from: $f"
+    sed -i '/^[[:space:]]*-[[:space:]]*fonts-jetbrains-mono-nerd[[:space:]]*$/d; s/fonts-jetbrains-mono-nerd//g' "$f"
+  done
+fi
+CONFIGEOF
+
+# -----------------------------------------------------------------
+# 修复 2：扩展钩子，在 rootfs 阶段手动安装 Nerd Font
 # -----------------------------------------------------------------
 mkdir -p userpatches/extensions
 cat > userpatches/extensions/install-nerd-font.sh <<'EXTEOF'
@@ -64,19 +75,8 @@ function post_family_tweaks__install_nerd_font() {
 EXTEOF
 chmod +x userpatches/extensions/install-nerd-font.sh
 
-# 兜底：若配置文件中仍残留字体包引用，一并移除
-FONT_REFS="$(grep -rl "fonts-jetbrains-mono-nerd" . \
-  --include='*.yaml' --include='*.yml' --include='*.conf' --include='*.sh' \
-  2>/dev/null || true)"
-if [[ -n "$FONT_REFS" ]]; then
-  echo "$FONT_REFS" | while read -r file; do
-    echo "Removing missing package reference from: $file"
-    sed -i '/fonts-jetbrains-mono-nerd/d' "$file"
-  done
-fi
-
 # -----------------------------------------------------------------
-# 修复 2：按实际路径删除冲突的内核补丁（不硬编码目录）
+# 修复 3：按实际路径删除冲突的内核补丁
 # -----------------------------------------------------------------
 echo "== Searching conflict kernel patches =="
 for pattern in \
@@ -90,16 +90,11 @@ for pattern in \
   done
 done
 
-# -----------------------------------------------------------------
-# 构建前打印磁盘状态（arm64 runner 磁盘约 14GB，需要留足空间）
-# -----------------------------------------------------------------
 echo "== Disk usage before build =="
 df -h
 
 # -----------------------------------------------------------------
 # 原生 arm64 构建
-# 不设置 PREFER_DOCKER=no，让框架自行判断
-# 不设置 SET_OWNER_TO_UID，避免容器场景下的 chown 权限问题
 # -----------------------------------------------------------------
 ./compile.sh \
   BOARD="$BOARD" \
@@ -112,17 +107,6 @@ df -h
   BUILD_MINIMAL="$BUILD_MINIMAL" \
   KERNEL_CONFIGURE="$KERNEL_CONFIGURE" \
   COMPRESS_OUTPUTIMAGE=sha,gpg,img,xz
-
-# -----------------------------------------------------------------
-# 清理中间产物，为产物复制和上传释放空间
-# -----------------------------------------------------------------
-echo "== Disk usage after build (before cleanup) =="
-df -h
-
-rm -rf output/cache output/tmp output/debs 2>/dev/null || true
-
-echo "== Disk usage after cleanup =="
-df -h
 
 # -----------------------------------------------------------------
 # 复制最终产物
