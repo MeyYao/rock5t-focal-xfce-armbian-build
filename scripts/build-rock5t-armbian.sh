@@ -32,12 +32,12 @@ printf 'BOARD=%s\nBRANCH=%s\nRELEASE=%s\nBUILD_DESKTOP=%s\nDESKTOP_ENVIRONMENT=%
   "$BOARD" "$BRANCH" "$RELEASE" "$BUILD_DESKTOP" "$DESKTOP_ENVIRONMENT" "$DESKTOP_TIER" "$DESKTOP_ENVIRONMENT_CONFIG_NAME" "$BUILD_MINIMAL" "$KERNEL_CONFIGURE"
 
 #
-rm -f armbian-build/patch/kernel/rk35xx-vendor-6.1/001-hid-sony.patch
-rm -f armbian-build/patch/kernel/rk35xx-vendor-6.1/bluetooth-hci-quirk-v6.1-v6.15.patch
-rm -f armbian-build/patch/kernel/rk35xx-vendor-6.1/rk3528-rock-2a-run-the-SD-card-at-50-MHz.patch
-rm -f armbian-build/patch/kernel/rk35xx-vendor-6.1/rk3528-rock-2f-run-the-SD-card-at-50-MHz.patch
+rm -f patch/kernel/rk35xx-vendor-6.1/001-hid-sony.patch
+rm -f patch/kernel/rk35xx-vendor-6.1/bluetooth-hci-quirk-v6.1-v6.15.patch
+rm -f patch/kernel/rk35xx-vendor-6.1/rk3528-rock-2a-run-the-SD-card-at-50-MHz.patch
+rm -f patch/kernel/rk35xx-vendor-6.1/rk3528-rock-2f-run-the-SD-card-at-50-MHz.patch
 
-sudo ./compile.sh \
+PREFER_DOCKER=no ./compile.sh \
   BOARD="$BOARD" \
   BRANCH="$BRANCH" \
   RELEASE="$RELEASE" \
