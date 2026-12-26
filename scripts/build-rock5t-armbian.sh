@@ -33,41 +33,39 @@ printf 'BOARD=%s\nBRANCH=%s\nRELEASE=%s\nBUILD_DESKTOP=%s\nDESKTOP_ENVIRONMENT=%
   "$BOARD" "$BRANCH" "$RELEASE" "$BUILD_DESKTOP" "$DESKTOP_ENVIRONMENT" "$DESKTOP_TIER" "$DESKTOP_ENVIRONMENT_CONFIG_NAME" "$BUILD_MINIMAL" "$KERNEL_CONFIGURE"
 
 # ---------------------------------------------------------------
-# 修复 1：移除 jammy 源中不存在的 fonts-jetbrains-mono-nerd
-# 在整个构建树中搜索，避免因目录结构变化而漏掉
+# 修复 1：通过扩展钩子手动安装 Nerd Font（jammy 源中不存在该包）
+# 钩子在 rootfs 软件包安装完成后、服务启用前运行，
+# 可直接操作 ${SDCARD}，无需依赖 apt
 # ---------------------------------------------------------------
-echo "== Searching fonts-jetbrains-mono-nerd across build tree =="
+mkdir -p userpatches/extensions
+cat > userpatches/extensions/install-nerd-font.sh <<'EXTEOF'
+#!/usr/bin/env bash
+set -e
+
+function post_family_tweaks__install_nerd_font() {
+  display_alert "Installing JetBrains Mono Nerd Font manually" "jammy source lacks the package" "info"
+  local font_dir="${SDCARD}/usr/share/fonts/truetype/jetbrains-mono-nerd"
+  mkdir -p "${font_dir}"
+  curl -fsSL https://github.com/ryanoasis/nerd-fonts/releases/download/v3.5.1/JetBrainsMono.tar.xz \
+    | tar -xJ -C "${font_dir}"
+  chroot "${SDCARD}" fc-cache -fv >/dev/null 2>&1 || true
+}
+EXTEOF
+chmod +x userpatches/extensions/install-nerd-font.sh
+
+# 兜底：若配置文件中仍残留字体包引用，一并移除
 FONT_REFS="$(grep -rl "fonts-jetbrains-mono-nerd" . \
   --include='*.yaml' --include='*.yml' --include='*.conf' --include='*.sh' \
   2>/dev/null || true)"
-
 if [[ -n "$FONT_REFS" ]]; then
   echo "$FONT_REFS" | while read -r file; do
-    echo "Removing missing package from: $file"
+    echo "Removing missing package reference from: $file"
     sed -i '/fonts-jetbrains-mono-nerd/d' "$file"
   done
-else
-  echo "Warning: fonts-jetbrains-mono-nerd not referenced in any config file"
 fi
-
-# 兜底：若构建树中没有任何引用但仍报错，说明来自 armbian/external 仓库，
-# 在构建后通过 userpatches 钩子安装 Nerd Font（见下方 hook）
-mkdir -p userpatches/hooks
-cat > userpatches/hooks/install-nerd-font.sh <<'EOF'
-#!/usr/bin/env bash
-set -e
-if ! dpkg -s fonts-jetbrains-mono-nerd >/dev/null 2>&1; then
-  echo "[hook] Installing JetBrains Mono Nerd Font manually..."
-  mkdir -p /usr/share/fonts/truetype/jetbrains-mono-nerd
-  curl -fsSL https://github.com/ryanoasis/nerd-fonts/releases/download/v3.5.1/JetBrainsMono.tar.xz \
-    | tar -xJ -C /usr/share/fonts/truetype/jetbrains-mono-nerd
-  fc-cache -fv >/dev/null 2>&1 || true
-fi
-EOF
-chmod +x userpatches/hooks/install-nerd-font.sh
 
 # ---------------------------------------------------------------
-# 修复 2：删除冲突的内核补丁（按实际路径查找，不硬编码目录）
+# 修复 2：按实际路径删除冲突的内核补丁（不硬编码目录）
 # ---------------------------------------------------------------
 echo "== Searching conflict kernel patches =="
 for pattern in \
@@ -82,9 +80,10 @@ for pattern in \
 done
 
 # ---------------------------------------------------------------
-# 执行构建
+# 执行构建：不再设置 PREFER_DOCKER=no，让 Armbian 使用 Docker
+# SET_OWNER_TO_UID 确保容器内生成的文件归属 runner 用户
 # ---------------------------------------------------------------
-PREFER_DOCKER=no ./compile.sh \
+SET_OWNER_TO_UID="$(id -u)" ./compile.sh \
   BOARD="$BOARD" \
   BRANCH="$BRANCH" \
   RELEASE="$RELEASE" \
