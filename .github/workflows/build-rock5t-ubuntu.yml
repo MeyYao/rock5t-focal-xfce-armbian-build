@@ -1,0 +1,182 @@
+name: Build ROCK 5T Ubuntu
+
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Ubuntu release
+        required: true
+        default: jammy
+        type: choice
+        options:
+          - jammy
+          - noble
+      flavor:
+        description: Image flavor
+        required: true
+        default: desktop
+        type: choice
+        options:
+          - desktop
+          - server
+      upstream_ref:
+        description: Lemon1151/ubuntu-rockchip tag or branch
+        required: true
+        default: Ubuntu_v2.4.7
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-rock5t-ubuntu-${{ inputs.suite }}-${{ inputs.flavor }}
+  cancel-in-progress: false
+
+jobs:
+  rootfs:
+    name: Rootfs ${{ inputs.suite }} ${{ inputs.flavor }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    steps:
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: false
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          swap-storage: true
+
+      - name: Checkout workflow repository
+        uses: actions/checkout@v4
+
+      - name: Checkout Ubuntu Rockchip source
+        uses: actions/checkout@v4
+        with:
+          repository: Lemon1151/ubuntu-rockchip
+          ref: ${{ inputs.upstream_ref }}
+          path: upstream
+          fetch-depth: 1
+          lfs: true
+
+      - name: Build rootfs
+        run: |
+          bash scripts/build-rock5t-ubuntu.sh \
+            --stage rootfs \
+            --suite "${{ inputs.suite }}" \
+            --flavor "${{ inputs.flavor }}" \
+            --upstream-dir "$GITHUB_WORKSPACE/upstream"
+
+      - name: Upload rootfs
+        uses: actions/upload-artifact@v4
+        with:
+          name: rootfs-${{ inputs.suite }}-${{ inputs.flavor }}
+          path: upstream/build/ubuntu-*-${{ inputs.flavor }}-arm64.rootfs.tar.xz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  kernel:
+    name: Kernel ${{ inputs.suite }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    steps:
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: false
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          swap-storage: true
+
+      - name: Checkout workflow repository
+        uses: actions/checkout@v4
+
+      - name: Checkout Ubuntu Rockchip source
+        uses: actions/checkout@v4
+        with:
+          repository: Lemon1151/ubuntu-rockchip
+          ref: ${{ inputs.upstream_ref }}
+          path: upstream
+          fetch-depth: 1
+          lfs: true
+
+      - name: Build kernel
+        run: |
+          bash scripts/build-rock5t-ubuntu.sh \
+            --stage kernel \
+            --suite "${{ inputs.suite }}" \
+            --upstream-dir "$GITHUB_WORKSPACE/upstream"
+
+      - name: Upload kernel packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-${{ inputs.suite }}
+          path: upstream/build/linux-*.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  image:
+    name: Image ${{ inputs.suite }} ${{ inputs.flavor }} rock-5t
+    runs-on: ubuntu-22.04
+    needs:
+      - rootfs
+      - kernel
+    timeout-minutes: 120
+    steps:
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: false
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          swap-storage: true
+
+      - name: Checkout workflow repository
+        uses: actions/checkout@v4
+
+      - name: Checkout Ubuntu Rockchip source
+        uses: actions/checkout@v4
+        with:
+          repository: Lemon1151/ubuntu-rockchip
+          ref: ${{ inputs.upstream_ref }}
+          path: upstream
+          fetch-depth: 1
+          lfs: true
+
+      - name: Download rootfs
+        uses: actions/download-artifact@v4
+        with:
+          name: rootfs-${{ inputs.suite }}-${{ inputs.flavor }}
+          path: upstream/build
+
+      - name: Download kernel packages
+        uses: actions/download-artifact@v4
+        with:
+          name: kernel-${{ inputs.suite }}
+          path: upstream/build
+
+      - name: Build ROCK 5T image
+        run: |
+          bash scripts/build-rock5t-ubuntu.sh \
+            --stage image \
+            --suite "${{ inputs.suite }}" \
+            --flavor "${{ inputs.flavor }}" \
+            --upstream-dir "$GITHUB_WORKSPACE/upstream"
+
+      - name: Upload image
+        uses: actions/upload-artifact@v4
+        with:
+          name: image-${{ inputs.suite }}-${{ inputs.flavor }}-rock-5t
+          path: |
+            upstream/images/ubuntu-*-${{ inputs.flavor }}-arm64-rock-5t.img.xz
+            upstream/images/ubuntu-*-${{ inputs.flavor }}-arm64-rock-5t.img.xz.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
