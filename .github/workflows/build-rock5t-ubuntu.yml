@@ -60,6 +60,27 @@ jobs:
           fetch-depth: 1
           lfs: true
 
+      - name: Install cross-compile dependencies
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-aarch64-linux-gnu \
+            binutils-aarch64-linux-gnu \
+            libc6-dev-arm64-cross \
+            qemu-user-static \
+            binfmt-support \
+            debootstrap \
+            devicetree-compiler \
+            bc \
+            bison \
+            flex \
+            libssl-dev \
+            libelf-dev \
+            cpio \
+            rsync \
+            xz-utils
+
       - name: Build rootfs
         run: |
           bash scripts/build-rock5t-ubuntu.sh \
@@ -103,6 +124,34 @@ jobs:
           path: upstream
           fetch-depth: 1
           lfs: true
+
+      - name: Install cross-compile dependencies
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-aarch64-linux-gnu \
+            binutils-aarch64-linux-gnu \
+            libc6-dev-arm64-cross \
+            devicetree-compiler \
+            bc \
+            bison \
+            flex \
+            libssl-dev \
+            libelf-dev \
+            python3 \
+            python3-pyelftools \
+            swig \
+            libfdt-dev \
+            uuid-dev \
+            lz4 \
+            zstd \
+            cpio \
+            kmod \
+            dpkg-dev \
+            debhelper \
+            fakeroot \
+            rsync
 
       - name: Build kernel
         run: |
@@ -149,6 +198,25 @@ jobs:
           path: upstream
           fetch-depth: 1
           lfs: true
+
+      - name: Install image build dependencies
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-aarch64-linux-gnu \
+            binutils-aarch64-linux-gnu \
+            libc6-dev-arm64-cross \
+            qemu-user-static \
+            binfmt-support \
+            dosfstools \
+            parted \
+            uuid-dev \
+            device-tree-compiler \
+            xz-utils \
+            zip \
+            unzip \
+            rsync
 
       - name: Download rootfs
         uses: actions/download-artifact@v4
